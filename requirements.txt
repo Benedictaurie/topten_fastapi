@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+locust
+hypercorn
+sqlalchemy
+aiomysql
+cryptography
+uvicorn[h2]
+python-jose
