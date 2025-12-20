@@ -4,7 +4,7 @@ from sqlalchemy.future import select
 from pydantic import BaseModel, EmailStr
 
 from app.core.database import get_db
-from app.core.auth import create_access_token, create_refresh_token
+from app.core.auth import create_access_token, create_refresh_token, verify_access_token
 from app.core.security import verify_password, hash_password
 from app.models.user import User
 from app.schemas.user import UserCreate, UserRead

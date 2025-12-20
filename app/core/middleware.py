@@ -1,5 +1,5 @@
 # app/core/middleware.py
-from fastapi import Request, HTTPException
+from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.cors import CORSMiddleware
@@ -13,67 +13,52 @@ logger = logging.getLogger(__name__)
 
 # Definisikan routes yang perlu dilindungi
 PROTECTED_PATHS = [
-    "/api/v1/users",
-    "/api/v1/profile",
-    "/api/v1/admin",
+    "/api/v1/bookings",
 ]
 
-# Routes yang tidak perlu authentication (public)
-PUBLIC_PATHS = [
-    "/api/v1/auth/login",
-    "/api/v1/auth/register",
-    "/api/v1/auth/refresh",
-    "/api/v1/docs",
-    "/api/v1/redoc",
-    "/openapi.json",
-]
-
-
-class JWTAuthMiddleware(BaseHTTPMiddleware):
+class JWTMiddleware(BaseHTTPMiddleware):
     """Middleware untuk authentication JWT"""
     
     async def dispatch(self, request: Request, call_next):
-        # Skip untuk public paths
-        if any(request.url.path.startswith(path) for path in PUBLIC_PATHS):
-            return await call_next(request)
-        
         # Periksa apakah path termasuk protected
         is_protected = any(request.url.path.startswith(path) for path in PROTECTED_PATHS)
         
-        if is_protected:
-            auth_header = request.headers.get("Authorization")
+        if not is_protected:
+            return await call_next(request)
+        
+        # Hanya untuk protected paths
+        auth_header = request.headers.get("Authorization")
+        
+        if not auth_header or not auth_header.startswith("Bearer "):
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "detail": "Missing or invalid Authorization header",
+                    "error_code": "AUTH_HEADER_MISSING"
+                },
+                headers={"WWW-Authenticate": "Bearer"}
+            )
+        
+        token = auth_header.split(" ")[1]
+        
+        try:
+            # Verify token
+            payload = verify_access_token(token)
             
-            if not auth_header or not auth_header.startswith("Bearer "):
-                return JSONResponse(
-                    status_code=401,
-                    content={
-                        "detail": "Missing or invalid Authorization header",
-                        "error_code": "AUTH_HEADER_MISSING"
-                    },
-                    headers={"WWW-Authenticate": "Bearer"}
-                )
+            # Tambahkan user info ke request state
+            request.state.user_id = payload.get("sub")
+            request.state.token_payload = payload
             
-            token = auth_header.split(" ")[1]
-            
-            try:
-                # Verify token
-                payload = verify_access_token(token)
-                
-                # Tambahkan user info ke request state
-                request.state.user_id = payload.get("sub")
-                request.state.user_role = payload.get("role")
-                request.state.token_payload = payload
-                
-            except JWTError as e:
-                logger.error(f"JWT Error: {str(e)}")
-                return JSONResponse(
-                    status_code=401,
-                    content={
-                        "detail": "Invalid or expired access token",
-                        "error_code": "TOKEN_INVALID"
-                    },
-                    headers={"WWW-Authenticate": "Bearer"}
-                )
+        except JWTError as e:
+            logger.error(f"JWT Error: {str(e)}")
+            return JSONResponse(
+                status_code=401,
+                content={
+                    "detail": "Invalid or expired access token",
+                    "error_code": "TOKEN_INVALID"
+                },
+                headers={"WWW-Authenticate": "Bearer"}
+            )
         
         return await call_next(request)
 
@@ -106,20 +91,6 @@ class LoggingMiddleware(BaseHTTPMiddleware):
         return response
 
 
-class CORSMiddlewareConfig:
-    """Konfigurasi CORS Middleware"""
-    
-    @staticmethod
-    def get_config():
-        return {
-            "allow_origins": settings.CORS_ORIGINS,
-            "allow_credentials": True,
-            "allow_methods": ["*"],
-            "allow_headers": ["*"],
-            "expose_headers": ["X-Process-Time", "X-Total-Count"],
-        }
-
-
 class SecurityHeadersMiddleware(BaseHTTPMiddleware):
     """Middleware untuk menambahkan security headers"""
     
@@ -142,16 +113,21 @@ class SecurityHeadersMiddleware(BaseHTTPMiddleware):
         return response
 
 
+# --- FUNGSI SETUP MIDDLEWARE ---
 def setup_middlewares(app):
     """Setup semua middleware untuk aplikasi"""
     
     # CORS Middleware (harus pertama)
     app.add_middleware(
         CORSMiddleware,
-        **CORSMiddlewareConfig.get_config()
+        allow_origins=settings.CORS_ORIGINS,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+        expose_headers=["X-Process-Time", "X-Total-Count", "Content-Disposition"],
     )
     
-    # Security Headers
+    # Security Headers (hanya di production)
     if not settings.DEBUG:
         app.add_middleware(SecurityHeadersMiddleware)
     
@@ -159,6 +135,6 @@ def setup_middlewares(app):
     app.add_middleware(LoggingMiddleware)
     
     # JWT Authentication
-    app.add_middleware(JWTAuthMiddleware)
+    app.add_middleware(JWTMiddleware)
     
     return app
