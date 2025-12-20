@@ -1,9 +1,11 @@
 fastapi
 uvicorn
-locust
-hypercorn
 sqlalchemy
 aiomysql
-cryptography
+pydantic-settings
+pydantic[email]
 uvicorn[h2]
+cryptography
+locust
+hypercorn
 python-jose
