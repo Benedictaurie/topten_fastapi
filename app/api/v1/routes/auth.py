@@ -54,7 +54,7 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
 
     # create tokens
     access_token = create_access_token({
-        "sub": user.id_users, 
+        "sub": user.id, 
         "email": user.email,
         "name": user.name
     })
